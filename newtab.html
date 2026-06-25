@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Aura</title>
+<style>
+  :root{
+    --bg: hsl(0,0%,98%);
+    --text: hsl(0,0%,10%);
+    --clock-weight: 200;
+    --breathe-dur: 8s;
+    --ease: cubic-bezier(0.25,0.1,0.25,1);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    transition:background-color 60s linear,color 60s linear;
+    position:relative;
+    user-select:none;
+  }
+  button,input{font:inherit;color:inherit;}
+  :focus-visible{outline:1px solid currentColor;outline-offset:3px;}
+
+  /* ambient layers, stacked behind content */
+  #stillness,#bg-image,#bg-scrim,#mood-tint,#breathe{
+    position:fixed;inset:0;pointer-events:none;
+  }
+  #stillness{z-index:4;opacity:0;transition:opacity 600ms var(--ease);}
+  body.stillness #stillness{opacity:1;}
+  #bg-image{z-index:0;background-size:cover;background-position:center;opacity:0;transition:opacity 600ms var(--ease);}
+  #bg-image.has-bg{opacity:1;}
+  #bg-scrim{z-index:1;background:var(--bg);opacity:0;transition:opacity 600ms var(--ease),background-color 60s linear;}
+  #bg-scrim.has-bg{opacity:.55;}
+  #mood-tint{z-index:2;background:transparent;transition:background 600ms var(--ease);}
+  #breathe{
+    z-index:3;mix-blend-mode:overlay;
+    background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.08),transparent 60%);
+    animation:breathe var(--breathe-dur) ease-in-out infinite;
+  }
+  @keyframes breathe{0%,100%{transform:scale(1);opacity:.5;}50%{transform:scale(1.06);opacity:1;}}
+  @media (prefers-reduced-motion:reduce){#breathe{animation:none;}}
+
+  #clock-wrap{
+    position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);
+    z-index:5;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;
+  }
+  #clock{
+    font-size:clamp(72px,12vw,128px);
+    font-weight:var(--clock-weight);
+    letter-spacing:-0.02em;line-height:1;
+    transition:opacity 600ms var(--ease),font-weight 600ms var(--ease);
+  }
+  body.stillness #clock{opacity:.6;}
+  #subtitle{font-size:14px;font-weight:300;letter-spacing:.04em;opacity:.8;transition:opacity 600ms var(--ease);}
+
+  #search-form{
+    margin-top:4px;display:flex;align-items:center;gap:10px;
+    opacity:0;pointer-events:none;transition:opacity 600ms var(--ease);
+  }
+  #search-form.visible{opacity:1;pointer-events:auto;}
+  #engine-toggle{
+    background:none;border:none;cursor:pointer;font-size:11px;font-weight:300;
+    letter-spacing:.08em;text-transform:uppercase;opacity:.5;transition:opacity 200ms;
+  }
+  #engine-toggle:hover{opacity:1;}
+  #search-input{
+    background:transparent;border:none;border-bottom:1px solid currentColor;
+    opacity:.55;font-size:14px;font-weight:300;letter-spacing:.04em;
+    padding:4px 2px;outline:none;width:220px;text-align:center;transition:opacity 200ms;
+  }
+  #search-input:focus{opacity:1;}
+
+  .dimmable{transition:opacity 600ms var(--ease);}
+  body.dim-mode .dimmable{opacity:.2;}
+
+  #toolbar{
+    position:fixed;bottom:32px;left:50%;
+    transform:translate(-50%,12px);
+    display:flex;gap:24px;padding:14px 22px;border-radius:999px;
+    background:rgba(128,128,128,.14);backdrop-filter:blur(20px) saturate(140%);
+    opacity:0;pointer-events:none;z-index:10;
+    transition:opacity 400ms var(--ease),transform 400ms var(--ease);
+  }
+  body.toolbar-visible #toolbar{
+    opacity:1;pointer-events:auto;transform:translate(-50%,0);
+    transition:opacity 200ms var(--ease),transform 200ms var(--ease);
+  }
+  #toolbar button{
+    background:none;border:none;padding:4px;cursor:pointer;
+    display:flex;opacity:.7;transition:opacity 250ms,transform 250ms;
+  }
+  #toolbar button:hover{opacity:1;transform:translateY(-2px);}
+  #toolbar button.active svg{filter:drop-shadow(0 0 4px currentColor);}
+  #toolbar button.active{opacity:1;}
+  #toolbar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;display:block;}
+
+  #drawer{
+    position:fixed;top:0;left:0;height:100%;width:260px;box-sizing:border-box;
+    padding:64px 26px 26px;background:rgba(128,128,128,.12);backdrop-filter:blur(30px);
+    transform:translateX(-100%);transition:transform 600ms var(--ease);
+    z-index:9;display:flex;flex-direction:column;gap:16px;
+  }
+  #drawer.open{transform:translateX(0);}
+  #drawer-list{display:flex;flex-direction:column;gap:14px;overflow:auto;}
+  .shortcut{
+    display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.03em;
+    opacity:.85;cursor:pointer;position:relative;padding:2px 16px 2px 0;
+  }
+  .shortcut:hover{opacity:1;}
+  .shortcut img{width:15px;height:15px;border-radius:3px;}
+  .shortcut .remove{position:absolute;right:0;top:1px;opacity:0;font-size:13px;transition:opacity 200ms;}
+  .shortcut:hover .remove{opacity:.6;}
+  .shortcut .remove:hover{opacity:1;}
+  #drawer-add{
+    margin-top:auto;background:transparent;border:none;border-bottom:1px solid currentColor;
+    opacity:.5;font-size:13px;letter-spacing:.03em;padding:6px 2px;outline:none;transition:opacity 200ms;
+  }
+  #drawer-add:focus{opacity:1;}
+
+  #modal-overlay{
+    position:fixed;inset:0;background:rgba(0,0,0,.4);backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center;
+    opacity:0;pointer-events:none;transition:opacity 400ms var(--ease);z-index:11;
+  }
+  #modal-overlay.open{opacity:1;pointer-events:auto;}
+  #modal{
+    background:var(--bg);color:var(--text);padding:28px;border-radius:18px;
+    width:min(420px,86vw);box-shadow:0 30px 60px rgba(0,0,0,.3);
+  }
+  #dropzone{
+    border:1.5px dashed currentColor;opacity:.5;border-radius:12px;padding:26px;
+    text-align:center;font-size:13px;letter-spacing:.03em;margin-bottom:18px;
+    cursor:pointer;transition:opacity 200ms;
+  }
+  #dropzone.drag,#dropzone:hover{opacity:.9;}
+  #swatch-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+  .swatch{aspect-ratio:1;border-radius:8px;cursor:pointer;border:1.5px solid transparent;transition:transform 200ms,border-color 200ms;}
+  .swatch:hover{transform:scale(1.06);}
+  .swatch.selected{border-color:currentColor;}
+
+  body.no-transition,body.no-transition *{transition:none !important;}
+</style>
+</head>
+<body>
+  <canvas id="stillness"></canvas>
+  <div id="bg-image" class="dimmable"></div>
+  <div id="bg-scrim" class="dimmable"></div>
+  <div id="mood-tint" class="dimmable"></div>
+  <div id="breathe" class="dimmable"></div>
+
+  <main id="clock-wrap">
+    <div id="clock">9:41</div>
+    <div id="subtitle" class="dimmable"><span id="date"></span> · <span id="greeting"></span></div>
+    <form id="search-form" class="dimmable">
+      <button type="button" id="engine-toggle">Google</button>
+      <input id="search-input" type="text" autocomplete="off" placeholder="Search" maxlength="200">
+    </form>
+  </main>
+
+  <nav id="toolbar" class="dimmable">
+    <button id="mood-btn" title="Mood"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" stroke="none" fill="currentColor"/></svg></button>
+    <button id="bg-btn" title="Background"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><path d="M21 16l-5.5-5.5-4 4-3-3L3 17"/></svg></button>
+    <button id="shortcuts-btn" title="Shortcuts"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+    <button id="search-btn" title="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+    <button id="font-btn" title="Font"><svg viewBox="0 0 24 24"><path d="M6 19L11 5h2l5 14M8 14h8"/></svg></button>
+    <button id="dim-btn" title="Dim"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/></svg></button>
+    <button id="profile-btn" title="Profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/></svg></button>
+  </nav>
+
+  <aside id="drawer">
+    <div id="drawer-list"></div>
+    <input id="drawer-add" placeholder="Add shortcut" maxlength="120">
+  </aside>
+
+  <div id="modal-overlay">
+    <div id="modal">
+      <div id="dropzone">Drop an image, or choose one below</div>
+      <input id="file-input" type="file" accept="image/*" hidden>
+      <div id="swatch-grid"></div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ---------- state ---------- */
+  var DEFAULTS = {
+    mood:'flow', fontIndex:0, searchOn:false, engineIndex:0,
+    background:null, shortcuts:[], nightGreetIndex:0, activePreset:0,
+    presets:[
+      {name:'Morning', mood:'flow',  fontIndex:0, searchOn:false, engineIndex:0, background:null},
+      {name:'Work',    mood:'focus', fontIndex:0, searchOn:false, engineIndex:0, background:null},
+      {name:'Night',   mood:'night', fontIndex:0, searchOn:false, engineIndex:0, background:null}
+    ]
+  };
+  var state = load();
+
+  function load(){
+    try{
+      var raw = JSON.parse(localStorage.getItem('aura'));
+      if(!raw) return JSON.parse(JSON.stringify(DEFAULTS));
+      return Object.assign({}, DEFAULTS, raw);
+    }catch(e){ return JSON.parse(JSON.stringify(DEFAULTS)); }
+  }
+  function save(){ localStorage.setItem('aura', JSON.stringify(state)); }
+
+  /* ---------- dom refs ---------- */
+  var clockEl = document.getElementById('clock');
+  var dateEl = document.getElementById('date');
+  var greetingEl = document.getElementById('greeting');
+  var bgImageEl = document.getElementById('bg-image');
+  var bgScrimEl = document.getElementById('bg-scrim');
+  var moodTintEl = document.getElementById('mood-tint');
+  var searchForm = document.getElementById('search-form');
+  var searchInput = document.getElementById('search-input');
+  var engineToggle = document.getElementById('engine-toggle');
+  var drawer = document.getElementById('drawer');
+  var drawerList = document.getElementById('drawer-list');
+  var drawerAdd = document.getElementById('drawer-add');
+  var modalOverlay = document.getElementById('modal-overlay');
+  var dropzone = document.getElementById('dropzone');
+  var fileInput = document.getElementById('file-input');
+  var swatchGrid = document.getElementById('swatch-grid');
+
+  var moodBtn = document.getElementById('mood-btn');
+  var bgBtn = document.getElementById('bg-btn');
+  var shortcutsBtn = document.getElementById('shortcuts-btn');
+  var searchBtn = document.getElementById('search-btn');
+  var fontBtn = document.getElementById('font-btn');
+  var dimBtn = document.getElementById('dim-btn');
+  var profileBtn = document.getElementById('profile-btn');
+
+  /* ---------- moods ---------- */
+  var MOOD_ORDER = ['focus','flow','rest','energy','night'];
+  var MOODS = {
+    focus:  {weight:300, breathe:10, tint:'hsla(205,50%,55%,.05)'},
+    flow:   {weight:200, breathe:8,  tint:'hsla(175,40%,55%,.04)'},
+    rest:   {weight:100, breathe:14, tint:'hsla(265,35%,60%,.05)'},
+    energy: {weight:400, breathe:4,  tint:'hsla(20,70%,55%,.06)'},
+    night:  {weight:200, breathe:16, tint:'hsla(225,60%,30%,.10)'}
+  };
+
+  function applyMood(){
+    var cfg = MOODS[state.mood];
+    document.documentElement.style.setProperty('--clock-weight', cfg.weight);
+    moodTintEl.style.background = cfg.tint;
+    updateBreatheDur();
+  }
+  function updateBreatheDur(){
+    var base = MOODS[state.mood].breathe;
+    var dur = isStill ? base * 2 : base;
+    document.documentElement.style.setProperty('--breathe-dur', dur + 's');
+  }
+
+  /* ---------- fonts (clock only; system stack, no external loads) ---------- */
+  var FONT_STACKS = [
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    "Garamond, 'Apple Garamond', 'Times New Roman', serif",
+    "'SF Mono', Menlo, Consolas, monospace",
+    "'Helvetica Neue', Helvetica, Arial, sans-serif"
+  ];
+  var FONT_NAMES = ['SF Pro', 'Garamond', 'Monospace', 'Helvetica Neue'];
+  function applyFont(){ clockEl.style.fontFamily = FONT_STACKS[state.fontIndex]; }
+
+  /* ---------- search ---------- */
+  var ENGINES = [
+    {name:'Google', url:'https://www.google.com/search?q='},
+    {name:'DuckDuckGo', url:'https://duckduckgo.com/?q='},
+    {name:'Perplexity', url:'https://www.perplexity.ai/search?q='}
+  ];
+  function applySearchVisibility(){ searchForm.classList.toggle('visible', state.searchOn); }
+  function applyEngineLabel(){ engineToggle.textContent = ENGINES[state.engineIndex].name; }
+  engineToggle.addEventListener('click', function(){
+    state.engineIndex = (state.engineIndex + 1) % ENGINES.length;
+    applyEngineLabel(); syncActivePreset(); save();
+  });
+  searchForm.addEventListener('submit', function(e){
+    e.preventDefault();
+    var q = searchInput.value.trim();
+    if(q) location.href = ENGINES[state.engineIndex].url + encodeURIComponent(q);
+  });
+
+  /* ---------- curated backgrounds (art-directed gradients, not stock photos) ---------- */
+  var CURATED = [
+    'linear-gradient(160deg,#ffd9a0,#ff9d76 45%,#6b5b95)',
+    'linear-gradient(180deg,#fdf6e3,#e8c577 55%,#b08d3f)',
+    'linear-gradient(180deg,#0f2747,#1c5d7a 55%,#74c7c2)',
+    'linear-gradient(160deg,#1b2e23,#3c5a45 50%,#9fb89a)',
+    'linear-gradient(180deg,#e9eef2,#c3d0db 60%,#7c8c9c)',
+    'linear-gradient(150deg,#3a1f2b,#a85d4a 55%,#e8b566)',
+    'linear-gradient(180deg,#05060d,#161b33 55%,#3a3f6b)',
+    'linear-gradient(170deg,#3c2f4a,#8a6fa3 55%,#d9c4e0)',
+    'linear-gradient(180deg,#bcd6dd,#5d8fa3 55%,#1f3b4d)',
+    'linear-gradient(160deg,#3e1f12,#a3502c 50%,#e3973f)',
+    'linear-gradient(180deg,#dff1f5,#9fd3df 55%,#2b6777)',
+    'linear-gradient(160deg,#0a0a16,#241b3b 50%,#5b3e6b)'
+  ];
+
+  function applyBackground(){
+    var bg = state.background;
+    if(!bg){
+      bgImageEl.style.backgroundImage = '';
+      bgImageEl.classList.remove('has-bg');
+      bgScrimEl.classList.remove('has-bg');
+      return;
+    }
+    bgImageEl.style.backgroundImage = bg.type === 'curated' ? CURATED[bg.i] : 'url("' + bg.data + '")';
+    bgImageEl.classList.add('has-bg');
+    bgScrimEl.classList.add('has-bg');
+  }
+  function setBackground(bg){
+    state.background = bg; applyBackground(); syncActivePreset(); save();
+  }
+  function renderSwatches(){
+    swatchGrid.innerHTML = '';
+    CURATED.forEach(function(g, i){
+      var d = document.createElement('div');
+      d.className = 'swatch' + (state.background && state.background.type === 'curated' && state.background.i === i ? ' selected' : '');
+      d.style.background = g;
+      d.addEventListener('click', function(){ setBackground({type:'curated', i:i}); closeModal(); });
+      swatchGrid.appendChild(d);
+    });
+  }
+  function openModal(){ renderSwatches(); modalOverlay.classList.add('open'); }
+  function closeModal(){ modalOverlay.classList.remove('open'); }
+  modalOverlay.addEventListener('click', function(e){ if(e.target === modalOverlay) closeModal(); });
+  dropzone.addEventListener('click', function(){ fileInput.click(); });
+  fileInput.addEventListener('change', function(){ if(fileInput.files[0]) readImage(fileInput.files[0]); });
+  ['dragenter','dragover'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.add('drag'); });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.remove('drag'); });
+  });
+  dropzone.addEventListener('drop', function(e){
+    var file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if(file && file.type.indexOf('image/') === 0) readImage(file);
+  });
+  function readImage(file){
+    var reader = new FileReader();
+    reader.onload = function(){ setBackground({type:'custom', data:reader.result}); closeModal(); };
+    reader.readAsDataURL(file);
+  }
+
+  /* ---------- shortcuts ---------- */
+  function renderShortcuts(){
+    drawerList.innerHTML = '';
+    state.shortcuts.forEach(function(host, i){
+      var row = document.createElement('div');
+      row.className = 'shortcut';
+      row.innerHTML = '<img src="https://www.google.com/s2/favicons?sz=64&domain=' + host + '" alt="">' +
+        '<span>' + host + '</span><span class="remove" data-i="' + i + '">×</span>';
+      row.addEventListener('click', function(e){
+        if(e.target.classList.contains('remove')){
+          state.shortcuts.splice(i, 1); save(); renderShortcuts();
+        } else {
+          location.href = 'https://' + host;
+        }
+      });
+      drawerList.appendChild(row);
+    });
+    drawerAdd.disabled = state.shortcuts.length >= 8;
+  }
+  drawerAdd.addEventListener('keydown', function(e){
+    if(e.key !== 'Enter') return;
+    var v = drawerAdd.value.trim();
+    if(!v || state.shortcuts.length >= 8) return;
+    var host;
+    try{ host = new URL(/^https?:\/\//.test(v) ? v : 'https://' + v).hostname; }
+    catch(err){ return; }
+    if(host && state.shortcuts.indexOf(host) === -1){
+      state.shortcuts.push(host); save(); renderShortcuts();
+    }
+    drawerAdd.value = '';
+  });
+
+  /* ---------- profiles ---------- */
+  function syncActivePreset(){
+    var p = state.presets[state.activePreset];
+    p.mood = state.mood; p.fontIndex = state.fontIndex;
+    p.searchOn = state.searchOn; p.engineIndex = state.engineIndex;
+    p.background = state.background;
+  }
+  function applyPreset(i){
+    var p = state.presets[i];
+    state.activePreset = i;
+    state.mood = p.mood; state.fontIndex = p.fontIndex;
+    state.searchOn = p.searchOn; state.engineIndex = p.engineIndex;
+    state.background = p.background;
+    renderAllFromState(); save();
+  }
+  function renamePreset(){
+    var p = state.presets[state.activePreset];
+    var name = window.prompt('Rename profile', p.name);
+    if(name && name.trim()){ p.name = name.trim().slice(0, 24); save(); updateTooltips(); }
+  }
+
+  var pressTimer = null, longPressed = false;
+  profileBtn.addEventListener('mousedown', function(){
+    longPressed = false;
+    pressTimer = setTimeout(function(){ longPressed = true; renamePreset(); }, 600);
+  });
+  ['mouseup','mouseleave'].forEach(function(ev){
+    profileBtn.addEventListener(ev, function(){ clearTimeout(pressTimer); });
+  });
+  profileBtn.addEventListener('click', function(){
+    if(longPressed){ longPressed = false; return; }
+    applyPreset((state.activePreset + 1) % state.presets.length);
+  });
+
+  /* ---------- toolbar actions ---------- */
+  moodBtn.addEventListener('click', function(){
+    state.mood = MOOD_ORDER[(MOOD_ORDER.indexOf(state.mood) + 1) % MOOD_ORDER.length];
+    applyMood(); syncActivePreset(); save(); updateTooltips();
+  });
+  bgBtn.addEventListener('click', openModal);
+  shortcutsBtn.addEventListener('click', function(){ drawer.classList.toggle('open'); });
+  searchBtn.addEventListener('click', function(){
+    state.searchOn = !state.searchOn;
+    applySearchVisibility(); syncActivePreset(); save(); updateTooltips();
+    if(state.searchOn) searchInput.focus();
+  });
+  fontBtn.addEventListener('click', function(){
+    state.fontIndex = (state.fontIndex + 1) % FONT_STACKS.length;
+    applyFont(); syncActivePreset(); save(); updateTooltips();
+  });
+  dimBtn.addEventListener('click', function(){
+    document.body.classList.toggle('dim-mode');
+    dimBtn.classList.toggle('active', document.body.classList.contains('dim-mode'));
+  });
+
+  document.addEventListener('click', function(e){
+    if(drawer.classList.contains('open') && !drawer.contains(e.target) && e.target !== shortcutsBtn && !shortcutsBtn.contains(e.target)){
+      drawer.classList.remove('open');
+    }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape'){ closeModal(); drawer.classList.remove('open'); }
+  });
+
+  function updateTooltips(){
+    moodBtn.title = 'Mood — ' + cap(state.mood);
+    fontBtn.title = 'Font — ' + FONT_NAMES[state.fontIndex];
+    searchBtn.title = 'Search — ' + (state.searchOn ? 'On' : 'Off');
+    searchBtn.classList.toggle('active', state.searchOn);
+    profileBtn.title = 'Profile — ' + state.presets[state.activePreset].name;
+  }
+  function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  function renderAllFromState(){
+    applyMood(); applyFont(); applySearchVisibility(); applyEngineLabel();
+    applyBackground(); renderShortcuts(); updateTooltips();
+  }
+
+  /* ---------- time-driven ambient color ---------- */
+  var ANCHORS = [
+    {h:6,  bg:[35,60,96],  text:[35,20,30]},
+    {h:12, bg:[0,0,98],    text:[0,0,10]},
+    {h:18, bg:[240,30,15], text:[240,10,85]},
+    {h:22, bg:[220,40,7],  text:[220,10,70]}
+  ];
+  function lerpHue(a, b, t){
+    var d = ((b - a + 540) % 360) - 180;
+    return (a + d * t + 360) % 360;
+  }
+  function lerp(a, b, t){ return a + (b - a) * t; }
+  function hsl(c){ return 'hsl(' + c[0].toFixed(1) + ',' + c[1].toFixed(1) + '%,' + c[2].toFixed(1) + '%)'; }
+
+  function colorsAt(now){
+    var hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    var n = ANCHORS.length, cur, next, t;
+    for(var i = 0; i < n; i++){
+      cur = ANCHORS[i]; next = ANCHORS[(i + 1) % n];
+      var curH = cur.h, nextH = next.h;
+      if(nextH <= curH) nextH += 24;
+      var h = hour < curH ? hour + 24 : hour;
+      if(h >= curH && h < nextH){
+        t = (h - curH) / (nextH - curH);
+        break;
+      }
+    }
+    var bg = [
+      lerpHue(cur.bg[0], next.bg[0], t),
+      lerp(cur.bg[1], next.bg[1], t),
+      lerp(cur.bg[2], next.bg[2], t)
+    ];
+    var text = [
+      lerpHue(cur.text[0], next.text[0], t),
+      lerp(cur.text[1], next.text[1], t),
+      lerp(cur.text[2], next.text[2], t)
+    ];
+    return {bg:hsl(bg), text:hsl(text)};
+  }
+
+  /* ---------- greeting: morning / afternoon / evening are fixed,
+     night has no natural single greeting, so it rotates through
+     five quieter phrases — one new phrase each time a tab is
+     opened late, never the same one twice in a row ---------- */
+  var NIGHT_PHRASES = ['Still up.', 'Quiet now.', 'Almost tomorrow.', 'Rest is productive, too.', 'The night is yours.'];
+  var lastBucket = null;
+  function bucketOf(h){ return h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night'; }
+  function refreshGreeting(){
+    var h = new Date().getHours();
+    var b = bucketOf(h);
+    if(b === lastBucket) return;
+    lastBucket = b;
+    if(b === 'night'){
+      greetingEl.textContent = NIGHT_PHRASES[state.nightGreetIndex % NIGHT_PHRASES.length];
+      state.nightGreetIndex = (state.nightGreetIndex + 1) % NIGHT_PHRASES.length;
+      save();
+    } else {
+      greetingEl.textContent = b === 'morning' ? 'Good morning.' : b === 'afternoon' ? 'Good afternoon.' : 'Good evening.';
+    }
+  }
+
+  function tickClock(){
+    var now = new Date();
+    clockEl.textContent = now.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+    dateEl.textContent = now.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
+  }
+  function tickColors(){
+    var c = colorsAt(new Date());
+    document.documentElement.style.setProperty('--bg', c.bg);
+    document.documentElement.style.setProperty('--text', c.text);
+    refreshGreeting();
+  }
+
+  /* ---------- presence / stillness ---------- */
+  var isStill = false, stillTimer = null;
+  var canvas = document.getElementById('stillness');
+  var ctx = canvas.getContext('2d');
+  var particles = [], particleFrame = null;
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function resizeCanvas(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function makeParticles(){
+    particles = [];
+    for(var i = 0; i < 12; i++){
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: canvas.height + Math.random() * canvas.height,
+        r: 6 + Math.random() * 10,
+        speed: reducedMotion ? 0 : 0.15 + Math.random() * 0.25,
+        drift: reducedMotion ? 0 : (Math.random() - 0.5) * 0.15,
+        alpha: 0.05 + Math.random() * 0.08
+      });
+    }
+  }
+  function paintParticles(){
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    var color = getComputedStyle(document.body).color;
+    ctx.filter = 'blur(6px)';
+    ctx.fillStyle = color;
+    particles.forEach(function(p){
+      p.y -= p.speed; p.x += p.drift;
+      if(p.y < -20){ p.y = canvas.height + 20; p.x = Math.random() * canvas.width; }
+      ctx.globalAlpha = p.alpha;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    });
+    particleFrame = requestAnimationFrame(paintParticles);
+  }
+  function startParticles(){ makeParticles(); paintParticles(); }
+  function stopParticles(){ cancelAnimationFrame(particleFrame); ctx.clearRect(0, 0, canvas.width, canvas.height); }
+
+  function enterStillness(){
+    isStill = true;
+    document.body.classList.add('stillness');
+    document.title = '—';
+    updateBreatheDur();
+    startParticles();
+  }
+  function exitStillness(){
+    isStill = false;
+    document.body.classList.remove('stillness');
+    document.title = 'Aura';
+    updateBreatheDur();
+    stopParticles();
+    // snap back with no transition, then restore transitions on the next frame
+    document.body.classList.add('no-transition');
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){ document.body.classList.remove('no-transition'); });
+    });
+  }
+  function resetStillness(){
+    if(isStill) exitStillness();
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(enterStillness, 90000);
+  }
+
+  document.addEventListener('mousemove', function(){
+    resetStillness();
+    document.body.classList.add('toolbar-visible');
+  });
+  document.addEventListener('mouseleave', function(){
+    document.body.classList.remove('toolbar-visible');
+  });
+
+  /* ---------- init ---------- */
+  renderAllFromState();
+  tickClock(); tickColors();
+  setInterval(tickClock, 1000);
+  setInterval(tickColors, 30000);
+  resetStillness();
+})();
+</script>
+</body>
+</html>
